@@ -27,6 +27,15 @@ test('normalizeWeights ensures criterion weights sum to 100%', () => {
   assert.equal(normalized[1].weightPercent, 25);
 });
 
+test('normalized display weights total 100% after decimal rounding', () => {
+  const normalized = normalizeWeights([
+    { key: 'one', weight: 1 },
+    { key: 'two', weight: 1 },
+    { key: 'three', weight: 1 },
+  ]);
+  assert.equal(normalized.reduce((total, criterion) => total + criterion.weightPercent, 0), 100);
+});
+
 test('evaluateDecision computes Weighted Score = Sum(Normalized Weight * Rating [1-10])', () => {
   const result = evaluateDecision(sampleDecision);
   assert.equal(result.summary.ready, true);
@@ -97,5 +106,41 @@ test('distinct weighted totals below display precision remain ranked and are ver
   assert.equal(result.summary.outcomeLabel, 'Very Close Comparison');
   assert.equal(result.summary.winner.key, 'higher');
   assert.equal(result.summary.scoreGap, 0.004);
-  assert.equal(result.rankings[0].score, 5.004);
+  assert.equal(result.rankings[0].score, 5);
+});
+
+test('weighted score matches the specified five-criterion example', () => {
+  const result = evaluateDecision({
+    criteria: [
+      { key: 'innovation', name: 'Innovation', weight: 25 },
+      { key: 'cost', name: 'Development Cost', weight: 15 },
+      { key: 'ease', name: 'Ease of Implementation', weight: 20 },
+      { key: 'usefulness', name: 'Real-World Usefulness', weight: 25 },
+      { key: 'career', name: 'Career Opportunities', weight: 15 },
+    ],
+    options: [{
+      key: 'project',
+      name: 'Project',
+      scores: { innovation: 9, cost: 7, ease: 6, usefulness: 10, career: 9 },
+    }],
+  });
+
+  assert.equal(result.rankings[0].score, 8.35);
+});
+
+test('missing ratings remain unrated and cannot produce a recommendation', () => {
+  const result = evaluateDecision({
+    criteria: [{ key: 'quality', name: 'Quality', weight: 100 }],
+    options: [
+      { key: 'first', name: 'First', scores: {} },
+      { key: 'second', name: 'Second', scores: { quality: 8 } },
+    ],
+  });
+
+  assert.equal(result.summary.outcomeType, 'incomplete-ratings');
+  assert.equal(result.summary.winner, null);
+  assert.equal(result.byOption.first.ratings.quality, null);
+  assert.equal(result.byOption.first.score, null);
+  assert.equal(result.byOption.second.score, 8);
+  assert.equal(compareOptions({ criteria: [{ key: 'quality', name: 'Quality', weight: 100 }], options: result.rankings }, 'first', 'second'), null);
 });

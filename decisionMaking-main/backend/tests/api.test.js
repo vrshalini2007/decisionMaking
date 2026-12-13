@@ -106,6 +106,52 @@ test('Auth, ownership isolation, validation, status & results REST endpoints', a
 
   const createdId = createRes.body.decision.id;
 
+  const unratedRes = await request(app)
+    .post('/api/decisions')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({
+      title: 'Unrated Project Comparison',
+      description: 'Ratings are entered later in the workspace.',
+      criteria: [
+        { key: 'quality', name: 'Quality', weight: 60 },
+        { key: 'cost', name: 'Cost', weight: 40 },
+      ],
+      options: [
+        { key: 'waste', name: 'AI-Based Smart Waste Detection System', scores: {} },
+        { key: 'notes', name: 'Online Student Notes Sharing Platform', scores: {} },
+      ],
+    });
+  assert.equal(unratedRes.status, 201);
+  assert.deepEqual(unratedRes.body.decision.options[0].scores, {});
+  assert.equal(unratedRes.body.decision.evaluation.summary.outcomeType, 'incomplete-ratings');
+
+  const unratedId = unratedRes.body.decision.id;
+  const savedRatingsRes = await request(app)
+    .put(`/api/decisions/${unratedId}/results`)
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({
+      criteria: [
+        { key: 'quality', name: 'Quality', weight: 60 },
+        { key: 'cost', name: 'Cost', weight: 40 },
+      ],
+      options: [
+        { key: 'waste', name: 'AI-Based Smart Waste Detection System', scores: { quality: 9, cost: 7 } },
+        { key: 'notes', name: 'Online Student Notes Sharing Platform', scores: { quality: 6, cost: 9 } },
+      ],
+    });
+  assert.equal(savedRatingsRes.status, 200);
+  assert.equal(savedRatingsRes.body.decision.evaluation.summary.winner.key, 'waste');
+  assert.equal(savedRatingsRes.body.decision.evaluation.summary.winner.score, 8.2);
+
+  const reloadedRes = await request(app)
+    .get(`/api/decisions/${unratedId}`)
+    .set('Authorization', `Bearer ${tokenA}`);
+  assert.equal(reloadedRes.status, 200);
+  assert.equal(reloadedRes.body.decision.options[0].scores.quality, 9);
+  assert.equal(reloadedRes.body.decision.options[0].scores.cost, 7);
+  assert.equal(reloadedRes.body.decision.options[1].scores.quality, 6);
+  assert.equal(reloadedRes.body.decision.options[1].scores.cost, 9);
+
   // Ownership check: User B cannot view, edit, update status, save results, or delete User A's decision
   const bGet = await request(app)
     .get(`/api/decisions/${createdId}`)

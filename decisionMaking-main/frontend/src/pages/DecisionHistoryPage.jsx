@@ -220,6 +220,9 @@ export function DecisionHistoryPage() {
                               : `Recommended Option: ${summary.winner.name}`}
                         </span>
                       )}
+                      {summary?.outcomeType === 'incomplete-ratings' && (
+                        <span className="dm-badge">Ratings Incomplete</span>
+                      )}
                       <span style={{ fontSize: '0.8rem', color: 'var(--cocoa-muted)' }}>
                         Created {new Date(decision.createdAt).toLocaleDateString()}
                       </span>
@@ -239,7 +242,12 @@ export function DecisionHistoryPage() {
                             className={`dm-badge ${opt.rank === 1 ? 'dm-badge-peach' : ''}`}
                             style={{ fontFamily: 'var(--font-mono)' }}
                           >
-                            {opt.isTied ? `Tied #${opt.rank}` : `#${opt.rank}`} {opt.name}: {opt.score}/10
+                            {opt.rank == null
+                              ? 'Not ranked'
+                              : opt.isTied
+                                ? `Tied #${opt.rank}`
+                                : `#${opt.rank}`}{' '}
+                            {opt.name}: {opt.score == null ? 'Awaiting ratings' : `${opt.score.toFixed(2)}/10`}
                           </span>
                         ))}
                       </div>

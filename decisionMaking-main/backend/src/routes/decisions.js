@@ -75,7 +75,7 @@ function validateAndNormalizePayload(body) {
       const criteriaList = criteria || [];
       for (const crit of criteriaList) {
         const raw = incomingScores[crit.key];
-        if (raw !== undefined) {
+        if (raw !== undefined && raw !== null) {
           const val = Number(raw);
           if (!Number.isFinite(val) || val < 1 || val > 10) {
             return {
@@ -83,13 +83,12 @@ function validateAndNormalizePayload(body) {
             };
           }
           cleanScores[crit.key] = val;
-        } else {
-          cleanScores[crit.key] = 5;
         }
       }
       // Preserve any existing score keys if criteria wasn't passed in the same payload
       if (!criteria) {
         for (const [k, v] of Object.entries(incomingScores)) {
+          if (v === null || v === undefined) continue;
           const val = Number(v);
           if (!Number.isFinite(val) || val < 1 || val > 10) {
             return { error: `Rating for "${o.name}" on "${k}" must be between 1 and 10.` };
@@ -218,8 +217,8 @@ router.post('/', requireAuth, async (req, res) => {
         { key: 'crit-2', name: 'Feasibility', weight: 50, direction: 'benefit', unit: '/10', scaleMin: 1, scaleMax: 10 },
       ];
       baseData.options = validated.options || [
-        { key: 'opt-1', name: 'Option A', subtitle: '', notes: '', scores: { 'crit-1': 5, 'crit-2': 5 } },
-        { key: 'opt-2', name: 'Option B', subtitle: '', notes: '', scores: { 'crit-1': 5, 'crit-2': 5 } },
+        { key: 'opt-1', name: 'Option A', subtitle: '', notes: '', scores: {} },
+        { key: 'opt-2', name: 'Option B', subtitle: '', notes: '', scores: {} },
       ];
     } else {
       baseData.criteria = [
@@ -228,8 +227,8 @@ router.post('/', requireAuth, async (req, res) => {
         { key: 'ease', name: 'Convenience', description: '', weight: 25, direction: 'benefit', unit: '/10', scaleMin: 1, scaleMax: 10 },
       ];
       baseData.options = [
-        { key: 'option-a', name: 'Option A', subtitle: '', notes: '', scores: { impact: 7, value: 6, ease: 8 } },
-        { key: 'option-b', name: 'Option B', subtitle: '', notes: '', scores: { impact: 8, value: 7, ease: 6 } },
+        { key: 'option-a', name: 'Option A', subtitle: '', notes: '', scores: {} },
+        { key: 'option-b', name: 'Option B', subtitle: '', notes: '', scores: {} },
       ];
     }
 

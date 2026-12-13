@@ -87,11 +87,6 @@ export function CreateDecisionPage() {
 
     setSubmitting(true);
     try {
-      const defaultScores = {};
-      cleanedCriteria.forEach((c) => {
-        defaultScores[c.key] = 5;
-      });
-
       const payload = {
         title: title.trim(),
         description: description.trim(),
@@ -109,7 +104,7 @@ export function CreateDecisionPage() {
           key: o.key,
           name: o.name,
           subtitle: '',
-          scores: defaultScores,
+          scores: {},
         })),
       };
 

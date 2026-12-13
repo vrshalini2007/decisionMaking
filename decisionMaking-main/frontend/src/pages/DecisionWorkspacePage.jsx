@@ -113,10 +113,6 @@ export function DecisionWorkspacePage() {
         ...prev.criteria,
         { key, name: `Criterion ${prev.criteria.length + 1}`, weight: 20, direction: 'benefit', unit: '/10' },
       ],
-      options: prev.options.map((opt) => ({
-        ...opt,
-        scores: { ...(opt.scores || {}), [key]: 5 },
-      })),
     }));
     setSimWeights((prev) => ({ ...prev, [key]: 20 }));
     setDirty(true);
@@ -132,15 +128,11 @@ export function DecisionWorkspacePage() {
 
   function handleAddOption() {
     const key = makeKey('opt');
-    const defaults = {};
-    decision.criteria.forEach((c) => {
-      defaults[c.key] = 5;
-    });
     setDecision((prev) => ({
       ...prev,
       options: [
         ...prev.options,
-        { key, name: `Option ${String.fromCharCode(65 + prev.options.length)}`, subtitle: '', scores: defaults },
+        { key, name: `Option ${String.fromCharCode(65 + prev.options.length)}`, subtitle: '', scores: {} },
       ],
     }));
     setDirty(true);
@@ -163,13 +155,19 @@ export function DecisionWorkspacePage() {
   }
 
   function handleRatingChange(optIdx, critKey, value) {
-    const parsed = Number(value);
-    const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(10, parsed)) : 1;
     setDecision((prev) => ({
       ...prev,
-      options: prev.options.map((o, i) =>
-        i === optIdx ? { ...o, scores: { ...(o.scores || {}), [critKey]: clamped } } : o
-      ),
+      options: prev.options.map((o, i) => {
+        if (i !== optIdx) return o;
+        const scores = { ...(o.scores || {}) };
+        if (value === '') {
+          delete scores[critKey];
+        } else {
+          const parsed = Number(value);
+          if (Number.isFinite(parsed)) scores[critKey] = Math.max(1, Math.min(10, parsed));
+        }
+        return { ...o, scores };
+      }),
     }));
     setDirty(true);
   }
@@ -279,6 +277,14 @@ export function DecisionWorkspacePage() {
     const validationError = validateDecisionState();
     if (validationError) {
       setError(validationError);
+      return;
+    }
+    if (
+      decision.options.some((option) =>
+        decision.criteria.some((criterion) => option.scores?.[criterion.key] == null)
+      )
+    ) {
+      setError('Rate every option on every criterion before marking this decision complete.');
       return;
     }
     setSaving(true);
@@ -451,6 +457,9 @@ export function DecisionWorkspacePage() {
                     : `Recommended Option: ${winner.name} (${winner.score}/10)`}
               </span>
             )}
+            {summary?.outcomeType === 'incomplete-ratings' && (
+              <span className="dm-badge">Ratings Incomplete</span>
+            )}
           </div>
         </div>
       </div>
@@ -498,7 +507,7 @@ export function DecisionWorkspacePage() {
               <div style={{ fontSize: '0.9rem', color: 'var(--cocoa)' }}>
                 <strong>Formula:</strong>{' '}
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.84rem' }}>
-                  Weighted Score = Sum of (Normalized Criterion Weight × Option Rating [1–10])
+                  Weighted Score = Sum of (Rating × Normalized Weight (%) / 100)
                 </span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
@@ -519,6 +528,9 @@ export function DecisionWorkspacePage() {
                         ? `Very Close Comparison • ${winner.name} leads by ${summary.scoreGap}`
                         : `Recommended Option: ${winner.name}`}
                   </span>
+                )}
+                {summary?.outcomeType === 'incomplete-ratings' && (
+                  <span className="dm-badge">Ratings Incomplete</span>
                 )}
               </div>
             </div>
@@ -612,20 +624,20 @@ export function DecisionWorkspacePage() {
             </div>
 
             <div className="matrix-scroll">
-              <table className="matrix-table">
+              <table className="matrix-table matrix-comparison-table">
                 <thead>
                   <tr>
-                    <th style={{ minWidth: 190 }}>Option</th>
+                    <th className="matrix-option-column">Option</th>
                     {evaluation.normalizedCriteria.map((c) => (
-                      <th key={c.key} style={{ minWidth: 135 }}>
+                      <th key={c.key} className="matrix-rating-column">
                         <div>{c.name}</div>
                         <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--muted-brown)' }}>
                           Weight: {c.weightPercent}%
                         </div>
                       </th>
                     ))}
-                    <th style={{ minWidth: 130 }}>Weighted Score</th>
-                    <th />
+                    <th className="matrix-score-column">Weighted Score</th>
+                    <th className="matrix-actions-column" />
                   </tr>
                 </thead>
                 <tbody>
@@ -638,8 +650,11 @@ export function DecisionWorkspacePage() {
                         style={isTop ? { backgroundColor: 'rgba(235, 196, 165, 0.25)' } : undefined}
                       >
                         <td>
-                          <input
-                            className="dm-input"
+                          <textarea
+                            className="dm-textarea matrix-option-name"
+                            rows={2}
+                            maxLength={80}
+                            aria-label={`Option ${optIdx + 1} name`}
                             style={{ fontWeight: 700 }}
                             value={opt.name}
                             onChange={(e) => handleOptionChange(optIdx, { name: e.target.value })}
@@ -647,8 +662,8 @@ export function DecisionWorkspacePage() {
                         </td>
 
                         {evaluation.normalizedCriteria.map((c) => {
-                          const rating = evalOpt?.ratings?.[c.key] ?? 5;
-                          const contrib = evalOpt?.contributions?.[c.key] ?? 0;
+                          const rating = evalOpt?.ratings?.[c.key] ?? '';
+                          const contrib = evalOpt?.contributions?.[c.key];
                           return (
                             <td key={c.key}>
                               <select
@@ -658,29 +673,37 @@ export function DecisionWorkspacePage() {
                                 onChange={(e) => handleRatingChange(optIdx, c.key, e.target.value)}
                                 style={{ fontFamily: 'var(--font-mono)', padding: '8px 10px' }}
                               >
+                                <option value="">Choose rating</option>
                                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
                                   <option key={num} value={num}>
                                     {num} / 10
                                   </option>
                                 ))}
                               </select>
-                              <div style={{ fontSize: '0.74rem', color: 'var(--cocoa-muted)', marginTop: 4 }}>
-                                +{contrib} pts
-                              </div>
+                              {contrib !== null && contrib !== undefined && (
+                                <div style={{ fontSize: '0.74rem', color: 'var(--cocoa-muted)', marginTop: 4 }}>
+                                  +{contrib.toFixed(2)} pts
+                                </div>
+                              )}
                             </td>
                           );
                         })}
 
                         <td>
                           <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: '1.15rem' }}>
-                            {evalOpt?.score ?? 0} <span style={{ fontSize: '0.78rem', fontWeight: 500 }}>/ 10</span>
+                            {evalOpt?.score == null ? '—' : evalOpt.score.toFixed(2)}{' '}
+                            <span style={{ fontSize: '0.78rem', fontWeight: 500 }}>/ 10</span>
                           </div>
                           <span className={`dm-badge ${isTop ? 'dm-badge-peach' : ''}`} style={{ marginTop: 4 }}>
-                            {evalOpt?.isTied ? `Tied #${evalOpt.rank}` : `Rank #${evalOpt?.rank ?? '-'}`}
+                            {evalOpt?.rank == null
+                              ? 'Not ranked'
+                              : evalOpt.isTied
+                                ? `Tied #${evalOpt.rank}`
+                                : `Rank #${evalOpt.rank}`}
                           </span>
                         </td>
 
-                        <td>
+                        <td className="matrix-actions-column">
                           <button
                             type="button"
                             className="dm-btn dm-btn-danger dm-btn-sm"
@@ -697,6 +720,11 @@ export function DecisionWorkspacePage() {
                 </tbody>
               </table>
             </div>
+            {!summary?.ready && summary?.outcomeType === 'incomplete-ratings' && (
+              <p className="matrix-incomplete-message">
+                Choose a rating from 1 to 10 for every option and criterion to calculate scores and rankings.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -794,23 +822,29 @@ export function DecisionWorkspacePage() {
                 Real-time JavaScript recalculation comparing saved weights against simulated weights
               </p>
               <div style={{ width: '100%', height: 270 }}>
-                <ResponsiveContainer>
-                  <BarChart data={simulatorChartData} margin={{ top: 8, right: 16, left: -14, bottom: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(157, 107, 83, 0.2)" />
-                    <XAxis dataKey="name" tick={{ fill: '#59443B', fontSize: 12 }} />
-                    <YAxis domain={[0, 10]} tick={{ fill: '#7B6256', fontSize: 12 }} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#FCF2E6',
-                        border: '1px solid #9D6B53',
-                        borderRadius: '10px',
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: '0.8rem' }} />
-                    <Bar dataKey="Original" fill="#9D6B53" radius={[6, 6, 0, 0]} />
-                    <Bar dataKey="Simulated" fill="#D58B70" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                {simSummary?.ready ? (
+                  <ResponsiveContainer>
+                    <BarChart data={simulatorChartData} margin={{ top: 8, right: 16, left: -14, bottom: 8 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(157, 107, 83, 0.2)" />
+                      <XAxis dataKey="name" tick={{ fill: '#59443B', fontSize: 12 }} />
+                      <YAxis domain={[0, 10]} tick={{ fill: '#7B6256', fontSize: 12 }} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#FCF2E6',
+                          border: '1px solid #9D6B53',
+                          borderRadius: '10px',
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: '0.8rem' }} />
+                      <Bar dataKey="Original" fill="#9D6B53" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="Simulated" fill="#D58B70" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="matrix-incomplete-message">
+                    Enter ratings for every option and criterion before comparing simulated scores.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -820,6 +854,7 @@ export function DecisionWorkspacePage() {
             <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.15rem', marginBottom: 14 }}>
               Original vs. Updated Rankings
             </h3>
+            {simSummary?.ready ? (
             <div className="matrix-scroll">
               <table className="matrix-table">
                 <thead>
@@ -844,13 +879,21 @@ export function DecisionWorkspacePage() {
                       >
                         <td style={{ fontWeight: 700 }}>{simOpt.name}</td>
                         <td style={{ fontFamily: 'var(--font-mono)' }}>#{origOpt?.rank ?? '-'}</td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>{origOpt?.score ?? 0} / 10</td>
+                        <td style={{ fontFamily: 'var(--font-mono)' }}>
+                          {origOpt?.score == null ? '—' : origOpt.score.toFixed(2)} / 10
+                        </td>
                         <td>
                           <span className={`dm-badge ${simOpt.rank === 1 ? 'dm-badge-peach' : ''}`}>
-                            {simOpt.isTied ? `Tied #${simOpt.rank}` : `#${simOpt.rank}`}
+                            {simOpt.rank == null
+                              ? 'Not ranked'
+                              : simOpt.isTied
+                                ? `Tied #${simOpt.rank}`
+                                : `#${simOpt.rank}`}
                           </span>
                         </td>
-                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{simOpt.score} / 10</td>
+                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                          {simOpt.score == null ? '—' : simOpt.score.toFixed(2)} / 10
+                        </td>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             {rankShift > 0 && (
@@ -875,6 +918,11 @@ export function DecisionWorkspacePage() {
                 </tbody>
               </table>
             </div>
+            ) : (
+              <p className="matrix-incomplete-message">
+                Rankings and score changes will appear after every option has a rating for each criterion.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -882,6 +930,11 @@ export function DecisionWorkspacePage() {
       {/* G. DECISION INSIGHTS */}
       {activeTab === 'insights' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          {!summary?.ready && (
+            <div className="dm-card">
+              <p>{evaluation.insights.headline}</p>
+            </div>
+          )}
           {summary?.ready && (
             <div className="dm-card-peach">
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
@@ -958,7 +1011,8 @@ export function DecisionWorkspacePage() {
 
             <div className="grid-2" style={{ gap: 14 }}>
               {evaluation.rankings.map((opt) => {
-                const diffFromTop = Number(((summary?.topScore ?? 0) - opt.score).toFixed(2));
+                const diffFromTop =
+                  opt.score == null ? 0 : Number(((summary?.topScore ?? 0) - opt.score).toFixed(2));
                 return (
                   <div
                     key={opt.key}
@@ -972,12 +1026,16 @@ export function DecisionWorkspacePage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                       <div>
                         <span className="dm-badge dm-badge-peach" style={{ marginRight: 8 }}>
-                          {opt.isTied ? `Tied #${opt.rank}` : `#${opt.rank}`}
+                          {opt.rank == null
+                            ? 'Not ranked'
+                            : opt.isTied
+                              ? `Tied #${opt.rank}`
+                              : `#${opt.rank}`}
                         </span>
                         <strong style={{ fontSize: '1.02rem' }}>{opt.name}</strong>
                       </div>
                       <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>
-                        <strong>{opt.score} / 10</strong>
+                        <strong>{opt.score == null ? '—' : `${opt.score.toFixed(2)} / 10`}</strong>
                         {diffFromTop > 0 && (
                           <div style={{ fontSize: '0.74rem', color: 'var(--cocoa-muted)' }}>
                             -{diffFromTop} vs #1

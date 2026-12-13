@@ -195,6 +195,9 @@ export function DashboardPage() {
                             : `Recommended: ${summary.winner.name} (${summary.winner.score}/10)`}
                       </span>
                     )}
+                    {summary?.outcomeType === 'incomplete-ratings' && (
+                      <span className="dm-badge">Ratings Incomplete</span>
+                    )}
                     <span className={`dm-badge ${isCompleted ? 'dm-badge-positive' : ''}`}>
                       {isCompleted ? 'Completed' : 'In Progress'}
                     </span>

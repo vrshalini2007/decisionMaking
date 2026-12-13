@@ -16,8 +16,9 @@ function roundTo(value, decimals = 2) {
 }
 
 function clampRating(val) {
+  if (val === undefined || val === null || val === '') return null;
   const num = Number(val);
-  if (!Number.isFinite(num)) return 5;
+  if (!Number.isFinite(num)) return null;
   return Math.max(1, Math.min(10, num));
 }
 
@@ -37,19 +38,33 @@ export function normalizeWeights(criteria, weightOverrides = null) {
   const sum = rawWeights.reduce((acc, w) => acc + w, 0);
   if (sum <= 0) {
     const equal = criteria.length > 0 ? 1 / criteria.length : 0;
-    return criteria.map((c) => ({
+    const percentages = criteria.map(() => roundTo(equal * 100, 1));
+    if (percentages.length) {
+      percentages[percentages.length - 1] = roundTo(
+        100 - percentages.slice(0, -1).reduce((acc, weight) => acc + weight, 0),
+        1
+      );
+    }
+    return criteria.map((c, idx) => ({
       ...c,
       effectiveWeight: 1,
       normalizedWeight: equal,
-      weightPercent: roundTo(equal * 100, 1),
+      weightPercent: percentages[idx],
     }));
   }
+
+  const percentages = rawWeights.map((weight) => roundTo((weight / sum) * 100, 1));
+  const lastPositiveIndex = rawWeights.lastIndexOf(Math.max(...rawWeights));
+  percentages[lastPositiveIndex] = roundTo(
+    100 - percentages.reduce((acc, weight, idx) => acc + (idx === lastPositiveIndex ? 0 : weight), 0),
+    1
+  );
 
   return criteria.map((c, idx) => ({
     ...c,
     effectiveWeight: rawWeights[idx],
     normalizedWeight: rawWeights[idx] / sum,
-    weightPercent: roundTo((rawWeights[idx] / sum) * 100, 1),
+    weightPercent: percentages[idx],
   }));
 }
 
@@ -189,15 +204,27 @@ export function evaluateDecisionLocal(decision, weightOverrides = null) {
     }
   }
 
-  const paretoMap = computeParetoFrontier(options, normalizedCriteria, ratingsByOpt);
+  const hasIncompleteRatings = options.some((opt) =>
+    normalizedCriteria.some((criterion) => ratingsByOpt[opt.key][criterion.key] === null)
+  );
+  const paretoMap = hasIncompleteRatings
+    ? Object.fromEntries(options.map((opt) => [opt.key, { isParetoOptimal: true, dominatedBy: [] }]))
+    : computeParetoFrontier(options, normalizedCriteria, ratingsByOpt);
 
   const evaluated = options.map((opt) => {
     const ratings = ratingsByOpt[opt.key];
     const contributions = {};
     let totalScore = 0;
+    let hasCompleteRatings = true;
 
     for (const c of normalizedCriteria) {
-      const pts = c.normalizedWeight * ratings[c.key];
+      const rating = ratings[c.key];
+      if (rating === null) {
+        contributions[c.key] = null;
+        hasCompleteRatings = false;
+        continue;
+      }
+      const pts = c.normalizedWeight * rating;
       contributions[c.key] = roundTo(pts, 2);
       totalScore += pts;
     }
@@ -210,28 +237,60 @@ export function evaluateDecisionLocal(decision, weightOverrides = null) {
       contribution: contributions[c.key],
     }));
 
-    const maxRating = Math.max(...criterionRatings.map((item) => item.rating));
-    const minRating = Math.min(...criterionRatings.map((item) => item.rating));
-    const finalScore = roundTo(totalScore, 4);
+    const ratedCriteria = criterionRatings.filter((item) => item.rating !== null);
+    const maxRating = ratedCriteria.length ? Math.max(...ratedCriteria.map((item) => item.rating)) : null;
+    const minRating = ratedCriteria.length ? Math.min(...ratedCriteria.map((item) => item.rating)) : null;
+    const finalScore = hasCompleteRatings ? roundTo(totalScore, 2) : null;
 
     return {
       key: opt.key,
       name: opt.name,
       subtitle: opt.subtitle || '',
       notes: opt.notes || '',
-      rawTotal: totalScore,
+      rawTotal: hasCompleteRatings ? totalScore : null,
       score: finalScore,
-      scorePercent: roundTo(totalScore * 10, 1),
+      scorePercent: hasCompleteRatings ? roundTo(totalScore * 10, 1) : null,
       ratings,
       rawScores: ratings,
       contributions,
-      strongestCriteria: criterionRatings.filter((item) => item.rating === maxRating),
-      weakestCriteria: criterionRatings.filter((item) => item.rating === minRating),
+      strongestCriteria: ratedCriteria.filter((item) => item.rating === maxRating),
+      weakestCriteria: ratedCriteria.filter((item) => item.rating === minRating),
       pareto: paretoMap[opt.key],
-      rank: 1,
+      rank: hasIncompleteRatings ? null : 1,
       isTied: false,
     };
   });
+
+  if (hasIncompleteRatings) {
+    const summary = {
+      ready: false,
+      outcomeType: 'incomplete-ratings',
+      outcomeLabel: 'Ratings Incomplete',
+      recommendationText: 'Rate every option on every criterion to compare',
+      isTie: false,
+      isVeryClose: false,
+      topScore: null,
+      tiedOptions: [],
+      winner: null,
+      runnerUp: null,
+      scoreGap: 0,
+      fullSpread: 0,
+      marginBand: 'Incomplete',
+      paretoOptimalCount: null,
+    };
+
+    return {
+      algorithm: 'weighted-sum',
+      normalizedCriteria,
+      rankings: evaluated,
+      byOption: Object.fromEntries(evaluated.map((o) => [o.key, o])),
+      insights: {
+        headline: 'Rate every option on every criterion to calculate weighted scores and rankings.',
+        rules: [],
+      },
+      summary,
+    };
+  }
 
   evaluated.sort((a, b) => b.rawTotal - a.rawTotal);
 
@@ -317,7 +376,7 @@ export function compareOptionsLocal(decision, optionAKey, optionBKey, weightOver
   const evaluation = evaluateDecisionLocal(decision, weightOverrides);
   const optA = evaluation.byOption[optionAKey];
   const optB = evaluation.byOption[optionBKey];
-  if (!optA || !optB) return null;
+  if (!optA || !optB || !evaluation.summary.ready) return null;
 
   const criterionComparisons = evaluation.normalizedCriteria.map((c) => {
     const rA = optA.ratings[c.key] ?? 0;

@@ -465,7 +465,9 @@
 
 /* Decision Matrix Table */
 .matrix-scroll {
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background-color: var(--bg-surface);
@@ -475,11 +477,12 @@
   width: 100%;
   border-collapse: collapse;
   min-width: 640px;
+  table-layout: auto;
 }
 
 .matrix-table th,
 .matrix-table td {
-  padding: 12px 14px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border-subtle);
   border-right: 1px solid rgba(157, 107, 83, 0.12);
   text-align: left;
@@ -491,10 +494,53 @@
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--cocoa);
+  line-height: 1.4;
 }
 
 .matrix-table tr:last-child td {
   border-bottom: none;
+}
+
+.matrix-comparison-table {
+  min-width: 900px;
+}
+
+.matrix-comparison-table .matrix-option-column,
+.matrix-comparison-table td:first-child {
+  width: 320px;
+  min-width: 300px;
+}
+
+.matrix-comparison-table .matrix-rating-column,
+.matrix-comparison-table .matrix-score-column,
+.matrix-comparison-table .matrix-actions-column,
+.matrix-comparison-table td:not(:first-child) {
+  min-width: 125px;
+  text-align: center;
+}
+
+.matrix-comparison-table .matrix-actions-column {
+  min-width: 64px;
+  width: 64px;
+}
+
+.matrix-option-name {
+  display: block;
+  min-width: 260px;
+  min-height: 68px;
+  resize: vertical;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.matrix-incomplete-message {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-peach-soft);
+  color: var(--cocoa);
+  font-size: 0.86rem;
 }
 
 /* Range Slider */

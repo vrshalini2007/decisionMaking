@@ -189,13 +189,18 @@ export function DecisionsListPage({ onOpenNewModal, refreshTrigger }) {
                       </div>
                       <div style={{ textAlign: 'right' }}>
                         <strong style={{ fontSize: '1.05rem', fontFamily: 'var(--font-mono)' }}>
-                          {winner.score}
+                          {winner.score.toFixed(2)}
                         </strong>
                         <div style={{ fontSize: '0.72rem', color: 'var(--cocoa-muted)' }}>
                           {summary.marginBand}
                         </div>
                       </div>
                     </div>
+                  )}
+                  {!winner && decision.evaluation?.summary?.outcomeType === 'incomplete-ratings' && (
+                    <span className="dm-badge" style={{ marginTop: 14 }}>
+                      Ratings Incomplete
+                    </span>
                   )}
                 </div>
 
